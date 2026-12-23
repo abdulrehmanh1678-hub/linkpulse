@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LinkPulse dashboard</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/dashboard.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand"><img src="/static/favicon.svg" alt="" width="28" height="28"> LinkPulse</div>
+    <div class="who" id="who"></div>
+  </header>
+
+  <main>
+    <section id="login" class="card narrow">
+      <h1>Sign in with your API key</h1>
+      <p class="muted">Create one on the server with <code>linkpulse create-key "dashboard"</code>.
+        The key stays in this browser tab only.</p>
+      <form id="login-form">
+        <label for="api-key">API key</label>
+        <input id="api-key" type="password" autocomplete="off" placeholder="lp_..." required>
+        <button type="submit">Open dashboard</button>
+        <p class="error" id="login-error" role="alert"></p>
+      </form>
+    </section>
+
+    <section id="app" hidden>
+      <div class="card">
+        <h2>Shorten a link</h2>
+        <form id="create-form" class="grid">
+          <label class="wide">Destination URL
+            <input name="url" type="url" placeholder="https://example.com/a/very/long/path" required>
+          </label>
+          <label>Custom alias <span class="muted">(optional)</span>
+            <input name="alias" pattern="[A-Za-z0-9][A-Za-z0-9_\-]{2,31}" placeholder="spring-sale">
+          </label>
+          <label>Title <span class="muted">(optional)</span>
+            <input name="title" maxlength="200" placeholder="Spring sale landing page">
+          </label>
+          <label>Expires <span class="muted">(optional)</span>
+            <input name="expires_at" type="datetime-local">
+          </label>
+          <label>Max clicks <span class="muted">(optional)</span>
+            <input name="max_clicks" type="number" min="1" step="1">
+          </label>
+          <div class="wide actions">
+            <button type="submit">Create short link</button>
+            <span class="error" id="create-error" role="alert"></span>
+            <span class="ok" id="create-ok" role="status"></span>
+          </div>
+        </form>
+      </div>
+
+      <div class="card">
+        <div class="row">
+          <h2>Your links</h2>
+          <input id="search" type="search" placeholder="Search links" aria-label="Search links">
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Short link</th><th>Destination</th><th class="num">Clicks</th><th>Status</th><th></th></tr></thead>
+            <tbody id="links"></tbody>
+          </table>
+        </div>
+        <p class="muted" id="empty" hidden>No links yet. Create your first one above.</p>
+        <div class="pager">
+          <button id="prev" class="ghost" type="button">Previous</button>
+          <span id="page-info" class="muted"></span>
+          <button id="next" class="ghost" type="button">Next</button>
+        </div>
+      </div>
+
+      <div class="card" id="stats" hidden>
+        <div class="row">
+          <h2 id="stats-title">Stats</h2>
+          <select id="stats-days" aria-label="Period">
+            <option value="7">Last 7 days</option>
+            <option value="30" selected>Last 30 days</option>
+            <option value="90">Last 90 days</option>
+          </select>
+        </div>
+        <div class="kpis">
+          <div><span class="kpi" id="kpi-total">0</span><span class="muted">total clicks</span></div>
+          <div><span class="kpi" id="kpi-period">0</span><span class="muted">clicks in period</span></div>
+          <div><span class="kpi" id="kpi-unique">0</span><span class="muted">unique visitors</span></div>
+        </div>
+        <div id="chart" class="chart" aria-label="Clicks per day"></div>
+        <div class="breakdowns">
+          <div><h3>Referrers</h3><ul id="b-referrers"></ul></div>
+          <div><h3>Countries</h3><ul id="b-countries"></ul></div>
+          <div><h3>Devices</h3><ul id="b-devices"></ul></div>
+          <div><h3>Browsers</h3><ul id="b-browsers"></ul></div>
+          <div class="qr"><h3>QR code</h3><img id="qr" alt="QR code for the selected link" width="160" height="160">
+            <p><a id="qr-png" download>PNG</a> · <a id="qr-svg" download>SVG</a> · <a id="csv">Clicks CSV</a></p></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="muted">LinkPulse · <a href="/docs">API docs</a> · <button id="logout" class="link" type="button" hidden>Sign out</button></footer>
+  <script type="module" src="/static/dashboard.js"></script>
+</body>
+</html>

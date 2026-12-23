@@ -1,0 +1,36 @@
+# Local stack: LinkPulse + PostgreSQL.
+#   docker compose up --build
+#   docker compose exec app python -m app.cli create-key dashboard
+# The database password below is for local development only.
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: linkpulse
+      POSTGRES_PASSWORD: linkpulse
+      POSTGRES_DB: linkpulse
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U linkpulse -d linkpulse"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  app:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "8000:8000"
+    environment:
+      DATABASE_URL: postgresql+psycopg://linkpulse:linkpulse@db:5432/linkpulse
+      BASE_URL: ${BASE_URL:-http://localhost:8000}
+      IP_HASH_SALT: ${IP_HASH_SALT:-change-me-in-production}
+      BOOTSTRAP_API_KEY: ${BOOTSTRAP_API_KEY:-}
+      RATE_LIMIT_API_PER_MINUTE: ${RATE_LIMIT_API_PER_MINUTE:-60}
+      RATE_LIMIT_REDIRECT_PER_MINUTE: ${RATE_LIMIT_REDIRECT_PER_MINUTE:-300}
+
+volumes:
+  pgdata:

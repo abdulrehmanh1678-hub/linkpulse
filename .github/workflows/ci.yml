@@ -1,0 +1,77 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install ruff
+      - run: ruff check .
+      - run: ruff format --check .
+
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12", "3.13"]
+        database: [sqlite, postgres]
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: lp
+          POSTGRES_PASSWORD: lp
+          POSTGRES_DB: lp_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U lp -d lp_test"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+      - run: pip install -r requirements-dev.txt
+      - name: Run tests
+        env:
+          TEST_DATABASE_URL: ${{ matrix.database == 'postgres' && 'postgresql+psycopg://lp:lp@localhost:5432/lp_test' || '' }}
+        run: pytest --cov=app --cov-report=term-missing
+
+  docker:
+    runs-on: ubuntu-latest
+    needs: [lint, test]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start the compose stack
+        run: |
+          BOOTSTRAP_API_KEY=lp_ci_only_key_000000000000000000 docker compose up --build -d
+          for i in $(seq 1 40); do curl -fsS localhost:8000/health && break; sleep 2; done
+      - name: Smoke test
+        run: |
+          KEY=lp_ci_only_key_000000000000000000
+          code=$(curl -fsS -X POST localhost:8000/api/links \
+            -H "X-API-Key: $KEY" -H "Content-Type: application/json" \
+            -d '{"url":"https://example.com/","alias":"ci-smoke"}' | python3 -c 'import json,sys; print(json.load(sys.stdin)["code"])')
+          test "$code" = "ci-smoke"
+          test "$(curl -s -o /dev/null -w '%{http_code}' localhost:8000/ci-smoke)" = "302"
+          curl -fsS localhost:8000/ci-smoke/qr.png -o /tmp/qr.png && file /tmp/qr.png | grep -q PNG
+          curl -fsS -H "X-API-Key: $KEY" localhost:8000/api/links/ci-smoke/stats | grep -q '"total_clicks":1'
+          docker compose exec -T app python -m app.cli list-keys
+      - name: Logs on failure
+        if: failure()
+        run: docker compose logs

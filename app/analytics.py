@@ -1,0 +1,104 @@
+"""Turn a raw request into the anonymous facts we store for a click."""
+
+import hashlib
+import re
+from dataclasses import dataclass
+from urllib.parse import urlsplit
+
+from fastapi import Request
+
+_COUNTRY_HEADERS = ("cf-ipcountry", "cloudfront-viewer-country", "x-vercel-ip-country", "x-country-code")
+_COUNTRY_RE = re.compile(r"^[A-Z]{2}$")
+_UNKNOWN_COUNTRIES = {"XX", "T1"}  # Cloudflare's "unknown" and "Tor" markers
+
+_BOT_RE = re.compile(
+    r"bot|crawl|spider|slurp|curl|wget|python-requests|httpx|aiohttp|go-http-client|"
+    r"facebookexternalhit|preview|headless",
+    re.IGNORECASE,
+)
+_TABLET_RE = re.compile(r"ipad|tablet|kindle|silk|playbook|(android(?!.*mobile))", re.IGNORECASE)
+_MOBILE_RE = re.compile(r"mobi|iphone|ipod|android|blackberry|opera mini|iemobile", re.IGNORECASE)
+
+# Order matters: Edge and Opera include "Chrome", Chrome includes "Safari".
+_BROWSERS = (
+    ("Edge", re.compile(r"edg(e|a|ios)?/", re.IGNORECASE)),
+    ("Opera", re.compile(r"opr/|opera", re.IGNORECASE)),
+    ("Samsung Internet", re.compile(r"samsungbrowser", re.IGNORECASE)),
+    ("Firefox", re.compile(r"firefox/|fxios/", re.IGNORECASE)),
+    ("Chrome", re.compile(r"chrome/|crios/|chromium/", re.IGNORECASE)),
+    ("Safari", re.compile(r"safari/", re.IGNORECASE)),
+)
+
+
+@dataclass(frozen=True)
+class ClickInfo:
+    referrer_host: str | None
+    country: str | None
+    device: str
+    browser: str
+    visitor_hash: str
+
+
+def referrer_host(referer: str | None) -> str | None:
+    if not referer:
+        return None
+    try:
+        host = urlsplit(referer.strip()).hostname
+    except ValueError:
+        return None
+    if not host:
+        return None
+    host = host.lower()
+    return host[4:] if host.startswith("www.") else host
+
+
+def parse_user_agent(ua: str | None) -> tuple[str, str]:
+    """Return ``(device, browser)``. Deliberately small: no database, no dependency."""
+    if not ua:
+        return "other", "other"
+    if _BOT_RE.search(ua):
+        return "bot", "bot"
+    if _TABLET_RE.search(ua):
+        device = "tablet"
+    elif _MOBILE_RE.search(ua):
+        device = "mobile"
+    else:
+        device = "desktop"
+    browser = next((name for name, rx in _BROWSERS if rx.search(ua)), "other")
+    return device, browser
+
+
+def country_from_headers(headers) -> str | None:
+    """Country code from a CDN/proxy header. A GeoIP lookup can be plugged in here later."""
+    for name in _COUNTRY_HEADERS:
+        value = (headers.get(name) or "").strip().upper()
+        if _COUNTRY_RE.fullmatch(value) and value not in _UNKNOWN_COUNTRIES:
+            return value
+    return None
+
+
+def client_ip(request: Request, trust_proxy: bool) -> str:
+    if trust_proxy:
+        forwarded = request.headers.get("x-forwarded-for")
+        if forwarded:
+            return forwarded.split(",")[0].strip()
+        real_ip = request.headers.get("x-real-ip")
+        if real_ip:
+            return real_ip.strip()
+    return request.client.host if request.client else "unknown"
+
+
+def visitor_hash(ip: str, salt: str) -> str:
+    """Salted hash of the visitor IP, so unique visitors can be counted without storing IPs."""
+    return hashlib.sha256(f"{salt}:{ip}".encode()).hexdigest()
+
+
+def click_info(request: Request, salt: str, trust_proxy: bool) -> ClickInfo:
+    device, browser = parse_user_agent(request.headers.get("user-agent"))
+    return ClickInfo(
+        referrer_host=referrer_host(request.headers.get("referer")),
+        country=country_from_headers(request.headers),
+        device=device,
+        browser=browser,
+        visitor_hash=visitor_hash(client_ip(request, trust_proxy), salt),
+    )
