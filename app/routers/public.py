@@ -48,7 +48,7 @@ def _page(status_code: int) -> HTMLResponse:
 
 def _limit_by_ip(request: Request) -> None:
     settings = request.app.state.settings
-    enforce(request.app.state.redirect_limiter, f"ip:{client_ip(request, settings.trust_proxy_headers)}")
+    enforce(request.app.state.redirect_limiter, f"ip:{client_ip(request, settings.proxies)}")
 
 
 @router.get("/", include_in_schema=False)
@@ -131,7 +131,7 @@ def follow(code: str, request: Request, db: Session = Depends(get_db)) -> Respon
         # Nobody clicked, so nothing is counted. A link with a limit does not give its target away for free.
         return _redirect(link) if link.max_clicks is None else _page(200)
     settings = request.app.state.settings
-    info = click_info(request, settings.ip_hash_salt, settings.trust_proxy_headers)
+    info = click_info(request, settings.ip_hash_salt, settings.proxies)
     if not services.record_click(db, link, info):
         return _page(410)
     return _redirect(link)

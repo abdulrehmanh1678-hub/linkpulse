@@ -1,6 +1,7 @@
 """Turn a raw request into the anonymous facts we store for a click."""
 
 import hashlib
+import ipaddress
 import re
 from dataclasses import dataclass
 from urllib.parse import urlsplit
@@ -93,15 +94,29 @@ def country_from_headers(headers) -> str | None:
     return None
 
 
-def client_ip(request: Request, trust_proxy: bool) -> str:
-    if trust_proxy:
-        forwarded = request.headers.get("x-forwarded-for")
-        if forwarded:
-            return forwarded.split(",")[0].strip()
-        real_ip = request.headers.get("x-real-ip")
-        if real_ip:
-            return real_ip.strip()
-    return request.client.host if request.client else "unknown"
+def client_ip(request: Request, proxies: int) -> str:
+    """The visitor's address. ``proxies`` is how many reverse proxies of ours the request came through."""
+    peer = request.client.host if request.client else "unknown"
+    if not proxies:
+        return peer
+    # Each proxy adds the address that called it at the end. What stands before those, the visitor wrote.
+    chain = [part.strip() for line in request.headers.getlist("x-forwarded-for") for part in line.split(",")]
+    if chain:
+        return _address(chain[-proxies]) or peer if len(chain) >= proxies else peer
+    return _address(request.headers.get("x-real-ip", "")) or peer
+
+
+def _address(text: str) -> str | None:
+    """A bare IP address. Some proxies add the port."""
+    host = text.strip()
+    if host.startswith("["):
+        host = host[1:].partition("]")[0]
+    elif host.count(":") == 1:
+        host = host.partition(":")[0]
+    try:
+        return str(ipaddress.ip_address(host))
+    except ValueError:
+        return None
 
 
 def visitor_hash(ip: str, salt: str) -> str:
@@ -109,12 +124,12 @@ def visitor_hash(ip: str, salt: str) -> str:
     return hashlib.sha256(f"{salt}:{ip}".encode()).hexdigest()
 
 
-def click_info(request: Request, salt: str, trust_proxy: bool) -> ClickInfo:
+def click_info(request: Request, salt: str, proxies: int) -> ClickInfo:
     device, browser = parse_user_agent(request.headers.get("user-agent"))
     return ClickInfo(
         referrer_host=referrer_host(request.headers.get("referer")),
         country=country_from_headers(request.headers),
         device=device,
         browser=browser,
-        visitor_hash=visitor_hash(client_ip(request, trust_proxy), salt),
+        visitor_hash=visitor_hash(client_ip(request, proxies), salt),
     )

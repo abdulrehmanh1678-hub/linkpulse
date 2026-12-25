@@ -156,7 +156,7 @@ def test_unique_visitors_with_trusted_proxy(make_settings):
     from app.main import create_app
     from app.security import create_api_key
 
-    application = create_app(make_settings(trust_proxy_headers=True))
+    application = create_app(make_settings(trust_proxy_headers=True, proxy_count=2))
     with application.state.sessionmaker() as session:
         _, raw = create_api_key(session, "k")
     auth = {"X-API-Key": raw}

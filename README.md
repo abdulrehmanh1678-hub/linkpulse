@@ -133,7 +133,8 @@ All settings come from environment variables or a `.env` file (see [`.env.exampl
 | `RATE_LIMIT_API_PER_MINUTE` | `60` | Per API key |
 | `RATE_LIMIT_REDIRECT_PER_MINUTE` | `300` | Per visitor IP, for redirects and QR codes |
 | `CODE_LENGTH` | `7` | 4 to 16 characters |
-| `TRUST_PROXY_HEADERS` | `false` | Read the client IP from `X-Forwarded-For` / `X-Real-IP` behind a reverse proxy |
+| `TRUST_PROXY_HEADERS` | `false` | Read the visitor's IP from `X-Forwarded-For` / `X-Real-IP`. Only for use behind a reverse proxy |
+| `PROXY_COUNT` | `1` | How many proxies stand in front of the app, e.g. `2` for a CDN and nginx |
 | `BOOTSTRAP_API_KEY` | unset | Creates this key on startup if missing (must start with `lp_`, 24+ chars) |
 
 ## How it works

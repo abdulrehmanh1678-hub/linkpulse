@@ -17,8 +17,14 @@ class Settings(BaseSettings):
     code_length: int = Field(7, ge=4, le=16)
     max_url_length: int = Field(2048, ge=64)
     trust_proxy_headers: bool = False
+    proxy_count: int = Field(1, ge=1, le=10)
 
     bootstrap_api_key: str | None = None
+
+    @property
+    def proxies(self) -> int:
+        """How many reverse proxies to believe about the visitor's address."""
+        return self.proxy_count if self.trust_proxy_headers else 0
 
     @property
     def public_base(self) -> str:

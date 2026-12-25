@@ -1,8 +1,16 @@
 from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
+from fastapi import Request
 
-from app.analytics import country_from_headers, opens_by_itself, parse_user_agent, referrer_host, visitor_hash
+from app.analytics import (
+    client_ip,
+    country_from_headers,
+    opens_by_itself,
+    parse_user_agent,
+    referrer_host,
+    visitor_hash,
+)
 from app.ratelimit import SlidingWindowLimiter
 from app.shortcodes import generate_code, validate_alias
 from app.timeutil import as_utc
@@ -122,6 +130,28 @@ def test_opens_by_itself(ua, alone):
 )
 def test_country_from_headers(headers, expected):
     assert country_from_headers(headers) == expected
+
+
+@pytest.mark.parametrize(
+    ("proxies", "headers", "expected"),
+    [
+        (0, {"x-forwarded-for": "198.51.100.1", "x-real-ip": "198.51.100.1"}, "192.0.2.9"),
+        (1, {}, "192.0.2.9"),
+        (1, {"x-forwarded-for": "198.51.100.1"}, "198.51.100.1"),
+        (1, {"x-forwarded-for": "1.1.1.1, 198.51.100.1"}, "198.51.100.1"),
+        (2, {"x-forwarded-for": "1.1.1.1, 198.51.100.1, 10.0.0.1"}, "198.51.100.1"),
+        (2, {"x-forwarded-for": "198.51.100.1"}, "192.0.2.9"),  # it didn't come through both
+        (1, {"x-forwarded-for": "198.51.100.1:5123"}, "198.51.100.1"),
+        (1, {"x-forwarded-for": "[2001:db8::1]:5123"}, "2001:db8::1"),
+        (1, {"x-forwarded-for": "2001:DB8:0::1"}, "2001:db8::1"),
+        (1, {"x-forwarded-for": "unknown"}, "192.0.2.9"),
+        (1, {"x-real-ip": "198.51.100.7"}, "198.51.100.7"),
+    ],
+)
+def test_client_ip(proxies, headers, expected):
+    raw = [(name.encode(), value.encode()) for name, value in headers.items()]
+    request = Request({"type": "http", "headers": raw, "client": ("192.0.2.9", 4000)})
+    assert client_ip(request, proxies) == expected
 
 
 def test_visitor_hash_is_salted_and_stable():

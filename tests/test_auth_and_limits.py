@@ -116,3 +116,21 @@ def test_redirect_limit_uses_forwarded_ip_when_trusted(make_settings):
             == 429
         )
     application.state.engine.dispose()
+
+
+def test_a_visitor_cannot_get_round_the_limit_with_a_made_up_address(make_settings):
+    """The proxy adds the real address after whatever the visitor sent."""
+    application, auth = _limited_app(
+        make_settings, rate_limit_redirect_per_minute=2, trust_proxy_headers=True
+    )
+    with TestClient(application) as client:
+        code = client.post("/api/links", json={"url": "https://e.com"}, headers=auth).json()["code"]
+        answers = [
+            client.get(
+                f"/{code}", headers={"X-Forwarded-For": f"10.9.8.{i}, 198.51.100.1"}, follow_redirects=False
+            ).status_code
+            for i in range(4)
+        ]
+        assert answers == [302, 302, 429, 429]
+        assert client.get(f"/api/links/{code}/stats", headers=auth).json()["unique_visitors"] == 1
+    application.state.engine.dispose()
