@@ -3,6 +3,7 @@ import io
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 
+import pytest
 from sqlalchemy import update
 
 from app.models import Click, Link
@@ -65,6 +66,42 @@ def test_max_clicks_limit(client, auth, make_link):
     body = client.get(f"/api/links/{code}", headers=auth).json()
     assert body["status"] == "limit_reached"
     assert body["click_count"] == 2
+
+
+WHATSAPP = "WhatsApp/2.24.20.89 A"
+
+
+@pytest.mark.parametrize(
+    "agent", [WHATSAPP, "facebookexternalhit/1.1", "Slackbot-LinkExpanding 1.0 (+https://x.co)"]
+)
+def test_a_preview_in_a_chat_is_not_a_click(client, auth, make_link, agent):
+    code = make_link(url="https://example.com/landing")["code"]
+    seen = client.get(f"/{code}", headers={"User-Agent": agent}, follow_redirects=False)
+    assert (seen.status_code, seen.headers["location"]) == (302, "https://example.com/landing")
+    stats = client.get(f"/api/links/{code}/stats", headers=auth).json()
+    assert (stats["total_clicks"], stats["clicks_in_period"], stats["unique_visitors"]) == (0, 0, 0)
+
+
+def test_a_preview_neither_uses_up_a_limited_link_nor_gives_it_away(client, make_link):
+    code = make_link(url="https://example.com/secret", max_clicks=1)["code"]
+    seen = client.get(f"/{code}", headers={"User-Agent": WHATSAPP}, follow_redirects=False)
+    assert seen.status_code == 200
+    assert "limited number of times" in seen.text
+    assert "secret" not in seen.text + str(seen.headers)
+    assert client.get(f"/{code}", follow_redirects=False).status_code == 302
+    assert client.get(f"/{code}", follow_redirects=False).status_code == 410
+    assert client.get(f"/{code}", headers={"User-Agent": WHATSAPP}).status_code == 410
+
+
+def test_head_shows_where_a_link_goes_without_a_click(client, auth, make_link):
+    code = make_link(url="https://example.com/landing")["code"]
+    seen = client.head(f"/{code}", follow_redirects=False)
+    assert (seen.status_code, seen.headers["location"]) == (302, "https://example.com/landing")
+    limited = client.head(f"/{make_link(max_clicks=1)['code']}", follow_redirects=False)
+    assert (limited.status_code, "location" in limited.headers, limited.text) == (200, False, "")
+    assert client.head("/nothing-here").status_code == 404
+    assert client.head("/health").status_code == 200
+    assert client.get(f"/api/links/{code}", headers=auth).json()["click_count"] == 0
 
 
 def test_a_click_limit_holds_when_everyone_clicks_at_once(client, auth, make_link):

@@ -11,7 +11,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app import services
-from app.analytics import click_info, client_ip
+from app.analytics import click_info, client_ip, opens_by_itself
 from app.db import get_db
 from app.models import Link
 from app.ratelimit import enforce
@@ -26,6 +26,7 @@ DASHBOARD_CSP = (
 )
 
 _MESSAGES = {
+    200: ("A short link", "It opens a limited number of times, so previews don't show where it leads."),
     404: ("Link not found", "This short link doesn't exist or was deleted."),
     410: ("Link unavailable", "This short link has expired or been switched off by its owner."),
 }
@@ -40,7 +41,9 @@ def _page(status_code: int) -> HTMLResponse:
         "<body style='font-family:system-ui,sans-serif;max-width:32rem;margin:15vh auto;padding:0 1rem'>"
         f"<h1>{html.escape(title)}</h1><p>{html.escape(body)}</p></body></html>"
     )
-    return HTMLResponse(content, status_code=status_code, headers={"Cache-Control": "no-store"})
+    return HTMLResponse(
+        content, status_code=status_code, headers={"Cache-Control": "no-store", "X-Robots-Tag": "noindex"}
+    )
 
 
 def _limit_by_ip(request: Request) -> None:
@@ -53,6 +56,7 @@ def root() -> RedirectResponse:
     return RedirectResponse("/dashboard", status_code=307)
 
 
+@router.head("/health", include_in_schema=False)
 @router.get("/health", tags=["meta"], summary="Health check")
 def health(db: Session = Depends(get_db)) -> dict[str, str]:
     db.execute(text("SELECT 1"))
@@ -115,6 +119,7 @@ def _short_url(request: Request, link: Link) -> str:
     return f"{request.app.state.settings.public_base}/{link.code}"
 
 
+@router.head("/{code}", include_in_schema=False, dependencies=[Depends(_limit_by_ip)])
 @router.get("/{code}", tags=["redirect"], summary="Follow a short link", dependencies=[Depends(_limit_by_ip)])
 def follow(code: str, request: Request, db: Session = Depends(get_db)) -> Response:
     link = services.find_public_link(db, code)
@@ -122,13 +127,16 @@ def follow(code: str, request: Request, db: Session = Depends(get_db)) -> Respon
         return _page(404)
     if services.link_status(link) != "active":
         return _page(410)
+    if request.method == "HEAD" or opens_by_itself(request.headers.get("user-agent")):
+        # Nobody clicked, so nothing is counted. A link with a limit does not give its target away for free.
+        return _redirect(link) if link.max_clicks is None else _page(200)
     settings = request.app.state.settings
     info = click_info(request, settings.ip_hash_salt, settings.trust_proxy_headers)
     if not services.record_click(db, link, info):
         return _page(410)
+    return _redirect(link)
+
+
+def _redirect(link: Link) -> RedirectResponse:
     # 302 + no-store: browsers must come back to us each time, or clicks would go uncounted.
-    return RedirectResponse(
-        link.target_url,
-        status_code=302,
-        headers={"Cache-Control": "no-store"},
-    )
+    return RedirectResponse(link.target_url, status_code=302, headers={"Cache-Control": "no-store"})

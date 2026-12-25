@@ -11,8 +11,15 @@ _COUNTRY_HEADERS = ("cf-ipcountry", "cloudfront-viewer-country", "x-vercel-ip-co
 _COUNTRY_RE = re.compile(r"^[A-Z]{2}$")
 _UNKNOWN_COUNTRIES = {"XX", "T1"}  # Cloudflare's "unknown" and "Tor" markers
 
+# Programs that open a link by themselves: chat apps and social sites drawing a preview, and search engines.
+# "Cubot" is a make of phone.
+_PREVIEW_RE = re.compile(
+    r"(?<!cu)bot\b|crawl|spider|slurp|facebookexternalhit|facebookcatalog|whatsapp/|skypeuripreview|preview|"
+    r"embedly|iframely|vkshare|mastodon|pleroma|misskey|snapchat ads|google-pagerenderer",
+    re.IGNORECASE,
+)
 _BOT_RE = re.compile(
-    r"bot|crawl|spider|slurp|curl|wget|python-requests|httpx|aiohttp|go-http-client|"
+    r"(?<!cu)bot|crawl|spider|slurp|curl|wget|python-requests|httpx|aiohttp|go-http-client|"
     r"facebookexternalhit|preview|headless",
     re.IGNORECASE,
 )
@@ -50,6 +57,11 @@ def referrer_host(referer: str | None) -> str | None:
         return None
     host = host.lower()
     return host[4:] if host.startswith("www.") else host
+
+
+def opens_by_itself(ua: str | None) -> bool:
+    """Whether this is a link preview or a crawler, so nobody has clicked anything."""
+    return bool(ua and _PREVIEW_RE.search(ua))
 
 
 def parse_user_agent(ua: str | None) -> tuple[str, str]:

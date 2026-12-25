@@ -2,10 +2,14 @@ from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 
-from app.analytics import country_from_headers, parse_user_agent, referrer_host, visitor_hash
+from app.analytics import country_from_headers, opens_by_itself, parse_user_agent, referrer_host, visitor_hash
 from app.ratelimit import SlidingWindowLimiter
 from app.shortcodes import generate_code, validate_alias
 from app.timeutil import as_utc
+
+CUBOT_PHONE = (
+    "Mozilla/5.0 (Linux; Android 9; CUBOT_X18_Plus) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36"
+)
 
 
 @pytest.mark.parametrize(
@@ -73,10 +77,29 @@ def test_referrer_host(referer, expected):
             "Safari",
         ),
         ("SomethingOdd/1.0", "desktop", "other"),
+        (CUBOT_PHONE, "mobile", "Chrome"),
     ],
 )
 def test_parse_user_agent(ua, device, browser):
     assert parse_user_agent(ua) == (device, browser)
+
+
+@pytest.mark.parametrize(
+    ("ua", "alone"),
+    [
+        (None, False),
+        ("", False),
+        (CUBOT_PHONE, False),
+        ("curl/8.5.0", False),  # somebody typed that
+        ("WhatsApp/2.24.20.89 A", True),
+        ("Mozilla/5.0 (Macintosh) facebookexternalhit/1.1 Facebot Twitterbot/1.0", True),  # iMessage
+        ("TelegramBot (like TwitterBot)", True),
+        ("http.rb/5.1.1 (Mastodon/4.2.1; +https://mastodon.social/)", True),
+        ("Mozilla/5.0 (compatible; bingbot/2.0; +http://www.bing.com/bingbot.htm)", True),
+    ],
+)
+def test_opens_by_itself(ua, alone):
+    assert opens_by_itself(ua) is alone
 
 
 @pytest.mark.parametrize(
