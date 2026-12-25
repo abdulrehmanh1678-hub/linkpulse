@@ -17,7 +17,7 @@ dashboard, then see who clicked, when, from where and on what device, without st
 - **Dashboard** in plain HTML/JS with a strict Content Security Policy, light and dark mode
 - **SQLite or PostgreSQL** through SQLAlchemy 2
 - **Docker** image and a `docker compose` stack with PostgreSQL
-- **108 tests, 99% coverage**, run in CI on Python 3.11 to 3.13 against both SQLite and PostgreSQL
+- **159 tests, 99% coverage**, run in CI on Python 3.11 to 3.13 against both SQLite and PostgreSQL
 
 ## Quick start
 
@@ -187,7 +187,7 @@ app/
   cli.py           key management commands
   routers/         api.py (JSON API), public.py (redirects, QR, dashboard)
   static/          dashboard.html / .css / .js
-tests/             108 pytest tests
+tests/             159 pytest tests
 ```
 
 ## Development
