@@ -11,7 +11,7 @@ from app import services
 from app.config import Settings
 from app.db import get_db
 from app.models import ApiKey
-from app.schemas import KeyInfo, LinkCreate, LinkOut, LinkPage, LinkStats, LinkUpdate
+from app.schemas import MAX_INT, KeyInfo, LinkCreate, LinkOut, LinkPage, LinkStats, LinkUpdate, Text
 from app.security import require_api_key
 from app.timeutil import as_utc
 
@@ -41,8 +41,8 @@ def create_link(
 @router.get("/links", response_model=LinkPage, summary="List your links")
 def list_links(
     limit: int = Query(20, ge=1, le=100),
-    offset: int = Query(0, ge=0),
-    q: str | None = Query(None, max_length=200, description="Search code, URL or title"),
+    offset: int = Query(0, ge=0, le=MAX_INT),
+    q: Text | None = Query(None, max_length=200, description="Search code, URL or title"),
     key: ApiKey = Depends(require_api_key),
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),

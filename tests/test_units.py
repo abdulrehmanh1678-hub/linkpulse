@@ -22,6 +22,12 @@ CUBOT_PHONE = (
         ("android-app://com.slack/", "com.slack"),
         ("not a url", None),
         ("http://[::1", None),
+        ("http://[2001:db8::1]:8000/", "2001:db8::1"),
+        ("https://xn--bcher-kva.example/", "xn--bcher-kva.example"),
+        ("http://=1+1/", None),
+        ('http://@sum(a1:a9)"/', None),
+        ("http://" + "a" * 300 + ".com/", None),
+        ("http://a\0b/", None),
     ],
 )
 def test_referrer_host(referer, expected):

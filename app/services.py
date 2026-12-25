@@ -11,7 +11,7 @@ from app.analytics import ClickInfo
 from app.config import Settings
 from app.models import ApiKey, Click, Link
 from app.schemas import DayCount, LinkCreate, LinkOut, LinkStats, LinkStatus, LinkUpdate, NamedCount
-from app.shortcodes import generate_code
+from app.shortcodes import generate_code, is_code
 from app.timeutil import as_utc, utcnow
 
 MAX_CODE_ATTEMPTS = 8
@@ -111,8 +111,8 @@ def _insert(db: Session, link: Link, alias: str | None = None) -> Link:
 
 
 def get_owned_link(db: Session, owner: ApiKey, code: str) -> Link:
-    link = db.scalar(select(Link).where(Link.code == code, Link.owner_id == owner.id))
-    if link is None:
+    link = find_public_link(db, code)
+    if link is None or link.owner_id != owner.id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Link not found.")
     return link
 
@@ -165,7 +165,7 @@ def delete_link(db: Session, link: Link) -> None:
 
 
 def find_public_link(db: Session, code: str) -> Link | None:
-    return db.scalar(select(Link).where(Link.code == code))
+    return db.scalar(select(Link).where(Link.code == code)) if is_code(code) else None
 
 
 def record_click(db: Session, link: Link, info: ClickInfo) -> bool:

@@ -26,6 +26,9 @@ _BOT_RE = re.compile(
 _TABLET_RE = re.compile(r"ipad|tablet|kindle|silk|playbook|(android(?!.*mobile))", re.IGNORECASE)
 _MOBILE_RE = re.compile(r"mobi|iphone|ipod|android|blackberry|opera mini|iemobile", re.IGNORECASE)
 
+# Names in any script, IPv4 and IPv6. None of them starts with a sign that a spreadsheet would act on.
+_HOST_RE = re.compile(r"[\w:][\w.:-]*")
+
 # Order matters: Edge and Opera include "Chrome", Chrome includes "Safari".
 _BROWSERS = (
     ("Edge", re.compile(r"edg(e|a|ios)?/", re.IGNORECASE)),
@@ -55,8 +58,9 @@ def referrer_host(referer: str | None) -> str | None:
         return None
     if not host:
         return None
-    host = host.lower()
-    return host[4:] if host.startswith("www.") else host
+    host = host.lower().removeprefix("www.")
+    # The header can hold anything: text too long for the column, or a formula for whoever opens the CSV.
+    return host if len(host) <= 253 and _HOST_RE.fullmatch(host) else None
 
 
 def opens_by_itself(ua: str | None) -> bool:

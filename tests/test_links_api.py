@@ -1,3 +1,4 @@
+import json
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -85,6 +86,40 @@ def test_naive_expiry_is_treated_as_utc(make_link):
 def test_max_clicks_must_be_positive(client, auth):
     response = client.post("/api/links", json={"url": "https://e.com", "max_clicks": 0}, headers=auth)
     assert response.status_code == 422
+
+
+@pytest.mark.parametrize(
+    "field",
+    [
+        {"expires_at": "9999-12-31T23:59:59-14:00"},
+        {"max_clicks": 2**31},
+        {"max_clicks": 10**20},
+        {"title": "a\0b"},
+        {"title": "\ud800"},
+        {"url": "https://example.com/\ud800"},
+    ],
+)
+def test_what_no_database_can_hold_is_refused(client, auth, make_link, field):
+    code = make_link()["code"]
+    headers = auth | {"Content-Type": "application/json"}
+    for method, path, body in (
+        ("POST", "", {"url": "https://example.com"} | field),
+        ("PATCH", f"/{code}", field),
+    ):
+        answer = client.request(method, f"/api/links{path}", content=json.dumps(body), headers=headers)
+        assert answer.status_code == 422, answer.text
+        assert answer.json()["detail"][0]["loc"] == ["body", *field]
+
+
+@pytest.mark.parametrize("query", [f"offset={10**20}", "q=%00"])
+def test_a_list_that_no_database_can_give_is_refused(client, auth, query):
+    assert client.get(f"/api/links?{query}", headers=auth).status_code == 422
+
+
+@pytest.mark.parametrize("code", ["%00abc", "%F0%9F%8E%84abc", "a" * 5000, "ab", "'--"])
+def test_what_cannot_be_a_code_is_just_not_found(client, auth, code):
+    for path in (f"/{code}", f"/{code}/qr.svg", f"/api/links/{code}"):
+        assert client.get(path, headers=auth).status_code == 404
 
 
 def test_get_link(client, auth, make_link):

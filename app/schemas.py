@@ -1,11 +1,37 @@
 """Request and response models."""
 
+import re
 from datetime import date, datetime
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, HttpUrl, field_validator
 
 from app.shortcodes import validate_alias
+from app.timeutil import as_utc
+
+# What an INTEGER column holds in PostgreSQL. SQLite stores more, and then crashes on more still.
+MAX_INT = 2**31 - 1
+
+
+# NUL, which PostgreSQL refuses, and halves of characters like emoji, which JSON allows and UTF-8 doesn't.
+_UNSTORABLE = re.compile("[\\0\\ud800-\\udfff]")
+
+
+def _storable_text(value: str) -> str:
+    if _UNSTORABLE.search(value):
+        raise ValueError("has a character that can't be stored")
+    return value
+
+
+def _storable_time(value: datetime) -> datetime:
+    try:
+        return as_utc(value)
+    except OverflowError:
+        raise ValueError("is too far away") from None
+
+
+Text = Annotated[str, AfterValidator(_storable_text)]
+Moment = Annotated[datetime, AfterValidator(_storable_time)]
 
 LinkStatus = Literal["active", "expired", "disabled", "limit_reached"]
 
@@ -14,9 +40,11 @@ class LinkCreate(BaseModel):
     # HttpUrl only accepts http and https, so javascript:, data: and ftp: URLs are rejected.
     url: HttpUrl = Field(description="The destination URL (http or https).")
     alias: str | None = Field(None, description="Optional custom short code.")
-    title: str | None = Field(None, max_length=200)
-    expires_at: datetime | None = Field(None, description="When the link stops working (UTC if no offset).")
-    max_clicks: int | None = Field(None, ge=1, description="Stop redirecting after this many clicks.")
+    title: Text | None = Field(None, max_length=200)
+    expires_at: Moment | None = Field(None, description="When the link stops working (UTC if no offset).")
+    max_clicks: int | None = Field(
+        None, ge=1, le=MAX_INT, description="Stop redirecting after this many clicks."
+    )
 
     @field_validator("alias")
     @classmethod
@@ -26,9 +54,9 @@ class LinkCreate(BaseModel):
 
 class LinkUpdate(BaseModel):
     url: HttpUrl | None = None
-    title: str | None = Field(None, max_length=200)
-    expires_at: datetime | None = None
-    max_clicks: int | None = Field(None, ge=1)
+    title: Text | None = Field(None, max_length=200)
+    expires_at: Moment | None = None
+    max_clicks: int | None = Field(None, ge=1, le=MAX_INT)
     is_active: bool | None = None
 
 

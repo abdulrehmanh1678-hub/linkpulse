@@ -26,6 +26,11 @@ RESERVED = frozenset(
 )
 
 
+def is_code(text: str) -> bool:
+    """Whether this could be a short code at all. Anything else never reaches the database."""
+    return ALIAS_RE.fullmatch(text) is not None
+
+
 def generate_code(length: int) -> str:
     return "".join(secrets.choice(ALPHABET) for _ in range(length))
 

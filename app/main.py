@@ -1,6 +1,9 @@
 """Application factory. Run with: uvicorn app.main:create_app --factory"""
 
-from fastapi import FastAPI
+import json
+
+from fastapi import FastAPI, Response
+from fastapi.exceptions import RequestValidationError
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.orm import Session
 
@@ -49,6 +52,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
         return response
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid_request(_, exc: RequestValidationError) -> Response:
+        """FastAPI's own answer repeats the input, and fails on half of an emoji, which JSON allows."""
+        problems = [{key: error[key] for key in ("type", "loc", "msg")} for error in exc.errors()]
+        return Response(json.dumps({"detail": problems}), 422, media_type="application/json")
 
     app.mount("/static", StaticFiles(directory=public.STATIC_DIR), name="static")
     app.include_router(api.router)
