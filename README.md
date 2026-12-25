@@ -155,7 +155,8 @@ Some decisions worth calling out:
 - **Privacy first.** The raw IP is never stored. Each click keeps a salted SHA-256 of the IP (to count unique
   visitors), the referrer's host name only, and a coarse device and browser label.
 - **Accurate counts.** Redirects are `302` with `Cache-Control: no-store`, so browsers come back every time
-  instead of caching a `301`. The click counter is incremented with an atomic `UPDATE ... SET count = count + 1`.
+  instead of caching a `301`. One atomic `UPDATE` both checks the click
+  limit and takes the click, so a link for one visitor opens for one, even when twenty click at the same moment.
 - **Hashed API keys.** Keys are 256-bit random tokens; only their SHA-256 is stored and the raw key is shown once.
 - **Readable codes.** Generated codes skip look-alike characters (`0 O 1 l I`) and retry on the rare collision.
   Custom aliases are validated, case-insensitively unique, and can't shadow routes like `/api` or `/dashboard`.

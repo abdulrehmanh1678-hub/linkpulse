@@ -123,7 +123,9 @@ def follow(code: str, request: Request, db: Session = Depends(get_db)) -> Respon
     if services.link_status(link) != "active":
         return _page(410)
     settings = request.app.state.settings
-    services.record_click(db, link, click_info(request, settings.ip_hash_salt, settings.trust_proxy_headers))
+    info = click_info(request, settings.ip_hash_salt, settings.trust_proxy_headers)
+    if not services.record_click(db, link, info):
+        return _page(410)
     # 302 + no-store: browsers must come back to us each time, or clicks would go uncounted.
     return RedirectResponse(
         link.target_url,

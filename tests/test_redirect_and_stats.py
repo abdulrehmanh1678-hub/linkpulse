@@ -1,5 +1,6 @@
 import csv
 import io
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import update
@@ -64,6 +65,17 @@ def test_max_clicks_limit(client, auth, make_link):
     body = client.get(f"/api/links/{code}", headers=auth).json()
     assert body["status"] == "limit_reached"
     assert body["click_count"] == 2
+
+
+def test_a_click_limit_holds_when_everyone_clicks_at_once(client, auth, make_link):
+    codes = [make_link(max_clicks=limit)["code"] for limit in (1, 3)]
+    with ThreadPoolExecutor(8) as pool:
+        for code, limit in zip(codes, (1, 3), strict=True):
+            answers = list(
+                pool.map(lambda _, c=code: client.get(f"/{c}", follow_redirects=False).status_code, range(24))
+            )
+            assert (answers.count(302), answers.count(410)) == (limit, 24 - limit)
+            assert client.get(f"/api/links/{code}/stats", headers=auth).json()["clicks_in_period"] == limit
 
 
 def test_stats_counts_unique_visitors_and_days(client, auth, make_link, db):

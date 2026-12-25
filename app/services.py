@@ -168,7 +168,19 @@ def find_public_link(db: Session, code: str) -> Link | None:
     return db.scalar(select(Link).where(Link.code == code))
 
 
-def record_click(db: Session, link: Link, info: ClickInfo) -> None:
+def record_click(db: Session, link: Link, info: ClickInfo) -> bool:
+    """Count a click, or return False if the link's last one has gone to somebody else."""
+    # One statement both checks the limit and takes the click, so the database settles who was first.
+    room = or_(Link.max_clicks.is_(None), Link.click_count < Link.max_clicks)
+    counted = db.execute(
+        update(Link)
+        .where(Link.id == link.id, room)
+        .values(click_count=Link.click_count + 1)
+        .execution_options(synchronize_session=False)
+    )
+    if counted.rowcount == 0:
+        db.rollback()
+        return False
     db.add(
         Click(
             link_id=link.id,
@@ -179,9 +191,8 @@ def record_click(db: Session, link: Link, info: ClickInfo) -> None:
             visitor_hash=info.visitor_hash,
         )
     )
-    # Atomic increment, so concurrent redirects never lose a count.
-    db.execute(update(Link).where(Link.id == link.id).values(click_count=Link.click_count + 1))
     db.commit()
+    return True
 
 
 def _day_expr(db: Session):
