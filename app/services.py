@@ -1,6 +1,7 @@
 """Link business logic, kept apart from HTTP so it is easy to test."""
 
 from datetime import date, datetime, timedelta
+from urllib.parse import urlsplit
 
 from fastapi import HTTPException, status
 from sqlalchemy import Date, cast, func, or_, select, update
@@ -49,7 +50,16 @@ def to_out(link: Link, settings: Settings) -> LinkOut:
     )
 
 
-def _check_url_length(url: str, settings: Settings) -> None:
+def _address(url: str) -> tuple[str | None, int | None]:
+    parts = urlsplit(url)
+    return parts.hostname, None if parts.port in (80, 443) else parts.port
+
+
+def _check_target(url: str, settings: Settings) -> None:
+    if _address(url) == _address(settings.public_base):
+        raise HTTPException(
+            UNPROCESSABLE, "That is on this server, and a link to a short link can go in circles."
+        )
     if len(url) > settings.max_url_length:
         raise HTTPException(
             UNPROCESSABLE,
@@ -64,7 +74,7 @@ def _check_future(expires_at: datetime | None) -> None:
 
 def create_link(db: Session, owner: ApiKey, data: LinkCreate, settings: Settings) -> Link:
     url = str(data.url)
-    _check_url_length(url, settings)
+    _check_target(url, settings)
     _check_future(data.expires_at)
 
     fields = {
@@ -122,14 +132,12 @@ def list_links(
 ) -> tuple[list[Link], int]:
     stmt = select(Link).where(Link.owner_id == owner.id)
     if query:
-        pattern = f"%{query.lower()}%"
-        stmt = stmt.where(
-            or_(
-                func.lower(Link.code).like(pattern),
-                func.lower(Link.target_url).like(pattern),
-                func.lower(func.coalesce(Link.title, "")).like(pattern),
-            )
-        )
+        # % and _ are wildcards to LIKE, and plain characters to whoever is searching.
+        text = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        # Both sides are lowered by the database: SQLite only knows how to for A to Z.
+        pattern = func.lower(f"%{text}%")
+        columns = (Link.code, Link.target_url, Link.title)
+        stmt = stmt.where(or_(*(func.lower(column).like(pattern, escape="\\") for column in columns)))
     total = db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
     rows = db.scalars(stmt.order_by(Link.created_at.desc(), Link.id.desc()).limit(limit).offset(offset))
     return list(rows), total
@@ -141,7 +149,7 @@ def update_link(db: Session, link: Link, data: LinkUpdate, settings: Settings) -
         if changes["url"] is None:
             raise HTTPException(UNPROCESSABLE, "url cannot be null.")
         url = str(data.url)
-        _check_url_length(url, settings)
+        _check_target(url, settings)
         link.target_url = url
     if "title" in changes:
         link.title = data.title
@@ -165,7 +173,12 @@ def delete_link(db: Session, link: Link) -> None:
 
 
 def find_public_link(db: Session, code: str) -> Link | None:
-    return db.scalar(select(Link).where(Link.code == code)) if is_code(code) else None
+    if not is_code(code):
+        return None
+    # "Spring-Sale" from a poster finds spring-sale. Generated codes nearly always have capitals, so they
+    # stay as hard to guess as they were.
+    found = {link.code: link for link in db.scalars(select(Link).where(Link.code.in_({code, code.lower()})))}
+    return found.get(code) or found.get(code.lower())
 
 
 def record_click(db: Session, link: Link, info: ClickInfo) -> bool:

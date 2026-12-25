@@ -38,6 +38,15 @@ def test_unknown_code_is_404_page(client):
     assert "Link not found" in response.text
 
 
+def test_an_alias_can_be_typed_in_capitals(client, make_link):
+    make_link(alias="spring-sale", url="https://example.com/spring")
+    make_link(alias="Winter", url="https://example.com/winter")
+    for typed, target in (("Spring-Sale", "spring"), ("SPRING-SALE", "spring"), ("Winter", "winter")):
+        answer = client.get(f"/{typed}", follow_redirects=False)
+        assert answer.headers["location"] == f"https://example.com/{target}"
+    assert client.get("/winter").status_code == 404
+
+
 def test_disabled_link_is_410(client, auth, make_link):
     code = make_link()["code"]
     client.patch(f"/api/links/{code}", json={"is_active": False}, headers=auth)

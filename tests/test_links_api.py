@@ -64,6 +64,16 @@ def test_overlong_url_rejected(client, auth):
     assert "longer than" in response.json()["detail"]
 
 
+def test_a_link_cannot_lead_back_to_this_server(client, auth, make_link):
+    code = make_link()["code"]
+    for url in (f"https://lp.test/{code}", "http://LP.test:80/", "https://user@lp.test/x"):
+        assert client.post("/api/links", json={"url": url}, headers=auth).status_code == 422
+        answer = client.patch(f"/api/links/{code}", json={"url": url}, headers=auth)
+        assert "in circles" in answer.json()["detail"]
+    for url in ("https://lp.test:3000/", "https://www.lp.test/", "https://lp.test.example.com/"):
+        make_link(url=url)
+
+
 def test_expiry_must_be_in_future(client, auth):
     past = (datetime.now(UTC) - timedelta(minutes=1)).isoformat()
     response = client.post("/api/links", json={"url": "https://e.com", "expires_at": past}, headers=auth)
@@ -163,6 +173,14 @@ def test_list_search(client, auth, make_link):
     assert found("catalogue") == {"winter"}
     assert found("WIN") == {"winter"}
     assert found("zzz") == set()
+
+
+def test_search_takes_wildcards_and_accents_as_they_are(client, auth, make_link):
+    for title in ("100% off", "1000 off", "Été"):
+        make_link(title=title)
+    for query, title in (("100%", "100% off"), ("Été", "Été")):
+        found = client.get("/api/links", params={"q": query}, headers=auth).json()["items"]
+        assert [link["title"] for link in found] == [title]
 
 
 def test_list_validates_limits(client, auth):

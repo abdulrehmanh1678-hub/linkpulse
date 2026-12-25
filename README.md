@@ -164,6 +164,7 @@ Some decisions worth calling out:
 - **Hashed API keys.** Keys are 256-bit random tokens; only their SHA-256 is stored and the raw key is shown once.
 - **Readable codes.** Generated codes skip look-alike characters (`0 O 1 l I`) and retry on the rare collision.
   Custom aliases are validated, case-insensitively unique, and can't shadow routes like `/api` or `/dashboard`.
+  One in small letters also opens when somebody types it in capitals.
 - **Country is pluggable.** It's read from CDN headers (`CF-IPCountry`, `CloudFront-Viewer-Country`, ...).
   Without a CDN it shows as `unknown`; `app/analytics.py` is the one place to add a GeoIP lookup.
 - **Rate limiting** is an in-memory sliding window, which is right for one process. For several workers or
