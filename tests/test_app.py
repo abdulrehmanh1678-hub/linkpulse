@@ -1,7 +1,12 @@
+import re
+from pathlib import Path
+
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 
 from app import cli
+from app.config import Settings
 from app.main import create_app
 
 
@@ -91,3 +96,18 @@ def test_cli_key_lifecycle(monkeypatch, database_url, capsys):
 
     assert cli.main(["revoke-key", "lp_nothere"]) == 1
     assert "found 0" in capsys.readouterr().err
+
+
+def test_a_public_site_does_not_start_with_a_salt_from_the_repository(make_settings):
+    root = Path(__file__).parent.parent
+    printed = {
+        Settings.model_fields["ip_hash_salt"].default,
+        re.search(r"^IP_HASH_SALT=(\S+)", (root / ".env.example").read_text(), re.M)[1],
+        re.search(r"IP_HASH_SALT:-([^}]+)", (root / "docker-compose.yml").read_text())[1],
+    }
+    assert len(printed) == 3
+    for salt in printed:
+        with pytest.raises(ValidationError, match="Make your own") as error:
+            make_settings(ip_hash_salt=salt, base_url="https://go.example.com", bootstrap_api_key="lp_mine")
+        assert "lp_mine" not in str(error.value)
+        assert make_settings(ip_hash_salt=salt, base_url="http://localhost:8000").ip_hash_salt == salt

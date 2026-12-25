@@ -129,7 +129,7 @@ All settings come from environment variables or a `.env` file (see [`.env.exampl
 | --- | --- | --- |
 | `DATABASE_URL` | `sqlite:///./linkpulse.db` | e.g. `postgresql+psycopg://user:pass@host:5432/db` |
 | `BASE_URL` | `http://localhost:8000` | Used to build short links and QR codes |
-| `IP_HASH_SALT` | dev value | Salt for hashing visitor IPs. Set a long random value in production |
+| `IP_HASH_SALT` | dev value | Salt for hashing visitor IPs. Unless `BASE_URL` is on localhost, the app only starts with your own |
 | `RATE_LIMIT_API_PER_MINUTE` | `60` | Per API key |
 | `RATE_LIMIT_REDIRECT_PER_MINUTE` | `300` | Per visitor IP, for redirects and QR codes |
 | `CODE_LENGTH` | `7` | 4 to 16 characters |
@@ -154,7 +154,7 @@ flowchart LR
 Some decisions worth calling out:
 
 - **Privacy first.** The raw IP is never stored. Each click keeps a salted SHA-256 of the IP (to count unique
-  visitors), the referrer's host name only, and a coarse device and browser label.
+  visitors; whoever has both the database and the salt can still undo it, so keep them apart), the referrer's host name only, and a coarse device and browser label.
 - **Only people count.** WhatsApp, Slack, Facebook and the rest open every link that somebody pastes, to draw a
   preview. Those visits, search engines and `HEAD` requests are answered and not counted. For a link with a click
   limit they get a plain page without the target, or a one-time link would be used up before anyone saw it.
